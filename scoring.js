@@ -1,6 +1,5 @@
-/* 规则先于题目：个人题同维度四档 0..3；归一化为总分/(题数*3)。
-   人格以六维原型的平均绝对距离排名；其余测试对应维度直接排名。
-   并列按公开的结果排列顺序确定；差值<=0.08显示双倾向。 */
+/* 单人测试按每个选项对应的维度权重计分，选项字母不参与计算。
+   每个维度以其题目可得区间归一化；恋爱人格另外比较六维原型。 */
 const PERSONALITY_PROFILES=[[1,.65,.35,.5,.65,.55],[.15,.45,.6,.6,.4,.65],[.6,.95,.3,.7,.5,.8],[.55,.35,1,.4,.45,.5],[.65,.65,.55,.85,1,.45],[.55,.65,.5,.4,.35,1]];
 const RESULTS={
 personality:[
@@ -35,6 +34,159 @@ script:[
 ['彼此理解的精神共鸣','有些话终于不用删掉，也能被认真听见。','理解、交流、共鸣','夜渐渐安静下来，你把最近反复想到的困惑说给对方听。对方没有急着给结论，而是问了一句，让你愿意再多讲一点。你们会因为一本书聊很久，也会对同一件事持有不同看法。不同并没有结束对话，反而让彼此更立体。等话题慢下来，你们一起倒杯水，确认明天的安排。你向往的理解既在深夜的语言里，也在白天那些认真回应、愿意调整的细小行动里。','先确认是否有精力深聊；允许分歧存在，把理解落实为一次具体支持，而非要求完全同意。'],
 ['各自成长、互相支持的长期关系','你有自己的远方，也有人愿意和你商量未来。','成长、支持、长期','周末的桌上摆着两份不同的计划。你想学一项新技能，对方也有正在投入的目标。你们认真听彼此讲进展，再商量这段时间怎样安排相处。有人需要安静准备，就提前说清；有人遇到挫折，也可以请求陪伴。到了傍晚，你们合上电脑一起散步，聊未来也聊今天。支持不是替对方选择，而是在变化发生时重新协商，让两个人都能保留自己的方向，也持续为共同生活留出位置。','定期交流各自目标和可提供的支持；共同确认时间与资源安排，不把牺牲当作支持的唯一证明。']
 ]};
-function normalized(t,answers){const sum=Array(6).fill(0),max=Array(6).fill(0);t.questions.forEach((q,i)=>{const o=q.options[answers[i]];if(!o)throw Error('请完成所有题目');sum[q.dim]+=o.value;max[q.dim]+=3});return sum.map((v,i)=>max[i]?v/max[i]:0)}
-function scoreIndividual(t,answers){const dims=normalized(t,answers);const values=t.id==='personality'?PERSONALITY_PROFILES.map(p=>1-p.reduce((n,v,i)=>n+Math.abs(v-dims[i]),0)/6):dims;const order=values.map((v,i)=>({v,i})).sort((a,b)=>b.v-a.v||a.i-b.i);return {dims,index:order[0].i,secondary:order[0].v-order[1].v<=.08?order[1].i:null,order};}
-function compareCouple(t,a,b){const rows=t.questions.map((q,i)=>{const va=q.options[a[i]]?.value,vb=q.options[b[i]]?.value;if(va===undefined||vb===undefined)throw Error('双方需要完成全部题目');const distance=Math.abs(va-vb);let similarity=q.rule==='category'?(va===vb?1:.65):1-distance/3;return {i,dim:q.dim,similarity,kind:va===vb?'共同偏好':q.rule==='expectation'&&distance>=2?'重要期待差异':'可协商差异',weight:q.rule==='expectation'?1.5:1,a:q.options[a[i]].label,b:q.options[b[i]].label}});const dimensions=t.dims.map((label,d)=>{const r=rows.filter(x=>x.dim===d);return {label,value:r.reduce((s,x)=>s+x.similarity*x.weight,0)/r.reduce((s,x)=>s+x.weight,0)}});const total=Math.round(100*rows.reduce((s,x)=>s+x.similarity*x.weight,0)/rows.reduce((s,x)=>s+x.weight,0));return {rows,dimensions,total};}
+const INDIVIDUAL_CLOSE_MARGIN = 0.08;
+const BLINDSPOT_LOW_LIMIT = 1 / 3;
+const SCORE_TOLERANCE = 1e-10;
+
+function scoreIndividual(test, answers) {
+  const dimensions = test.dims.map((label, dim) => ({dim, label, points: 0, maxPoints: 0}));
+  const rows = test.questions.map((question, i) => {
+    const selectedIndex = answers[i];
+    if (!Number.isInteger(selectedIndex) || !question.options[selectedIndex]) {
+      throw Error('请完成所有题目');
+    }
+
+    const optionScores = question.options.map(() => []);
+    for (const dimension of dimensions) {
+      const {dim, label} = dimension;
+      const weights = question.options.map(option => option.weights?.[dim] ?? 0);
+      const minimum = Math.min(...weights);
+      const maxPoints = Math.max(...weights) - minimum;
+      if (maxPoints === 0) continue;
+
+      weights.forEach((weight, index) => {
+        optionScores[index].push({dim, label, points: weight - minimum, maxPoints});
+      });
+      dimension.points += weights[selectedIndex] - minimum;
+      dimension.maxPoints += maxPoints;
+    }
+
+    const options = question.options.map(({label}, index) => ({label, scores: optionScores[index]}));
+    return {
+      number: i + 1,
+      question: question.text,
+      selectedIndex,
+      selectedLabel: options[selectedIndex].label,
+      scores: optionScores[selectedIndex],
+      options
+    };
+  });
+
+  const dims = dimensions.map(dimension => {
+    dimension.value = dimension.maxPoints ? dimension.points / dimension.maxPoints : 0;
+    dimension.percent = Math.round(100 * dimension.value);
+    return dimension.value;
+  });
+  const values = test.id === 'personality'
+    ? PERSONALITY_PROFILES.map(profile => {
+      const distance = profile.reduce((sum, value, dim) => sum + Math.abs(value - dims[dim]), 0);
+      return 1 - distance / dims.length;
+    })
+    : dims;
+  const order = values.map((v, i) => ({v, i, percent: Math.round(100 * v)}))
+    .sort((a, b) => Math.abs(b.v - a.v) <= SCORE_TOLERANCE ? a.i - b.i : b.v - a.v);
+  const bestScore = order[0].v;
+  const tied = order.filter(entry => bestScore - entry.v <= SCORE_TOLERANCE);
+  const close = order.filter(entry => bestScore - entry.v <= INDIVIDUAL_CLOSE_MARGIN + SCORE_TOLERANCE);
+  const greatestDimension = Math.max(...dims);
+  const spread = greatestDimension - Math.min(...dims);
+  let status = 'clear';
+  if (test.id === 'blindspot' && greatestDimension <= BLINDSPOT_LOW_LIMIT + SCORE_TOLERANCE) {
+    status = 'low';
+  } else if (spread <= INDIVIDUAL_CLOSE_MARGIN + SCORE_TOLERANCE) {
+    status = 'balanced';
+  } else if (tied.length > 1) {
+    status = 'tied';
+  } else if (close.length > 1) {
+    status = 'close';
+  }
+
+  const contenders = (status === 'tied' ? tied : close).map(entry => entry.i);
+  return {
+    dims, dimensions, rows, order, status, contenders,
+    index: order[0].i,
+    secondary: status === 'close' || status === 'tied' ? contenders[1] : null
+  };
+}
+const COUPLE_CATEGORY_SIMILARITY=.65;
+const COUPLE_EXPECTATION_WEIGHT=1.5;
+const COUPLE_IMPORTANT_GAP=2;
+const COUPLE_MAX_GAP=3;
+const coupleScore=similarity=>Math.round(similarity*100);
+const orderedCoupleSimilarity=distance=>1-distance/COUPLE_MAX_GAP;
+const COUPLE_RULES_TEXT=[
+  '同一题选项完全相同，贴近度为 100，标为共同偏好。',
+  `表达方式和修复方式等分类题没有档位，选项不同时统一计 ${coupleScore(COUPLE_CATEGORY_SIMILARITY)}。`,
+  `其余题将 A、B、C、D 按题意排为 4 个档位，相隔 1、2、3 档时贴近度分别约为 ${[1,2,3].map(gap=>coupleScore(orderedCoupleSimilarity(gap))).join('、')}。`,
+  `未来规划题相差至少 ${COUPLE_IMPORTANT_GAP} 档时标为重要期待差异，其他不同选项标为可协商差异。`,
+  `未来规划题权重为 ${COUPLE_EXPECTATION_WEIGHT}，其余为 1。总分和维度分均按对应题目加权平均，最后四舍五入。`
+].join('');
+
+const COUPLE_DISCUSSIONS=[
+  '当你需要被关心时，最希望对方做什么？平时可以怎样把这个需要说出来？',
+  '一方在忙或不能见面时，希望怎么联系？试着约定一个两个人都能做到的联系节奏。',
+  '各自需要哪些独处时间、社交或隐私空间？哪些安排希望事先告诉对方？',
+  '意见有分歧时，可以用什么方式暂停并约好再谈？怎样的开场会让彼此愿意开口？',
+  '哪些开销可以自己决定，哪些要一起商量？试着定一个双方都舒服的金额或分担方式。',
+  '哪些未来计划现在想谈清，哪些可以晚些再决定？你们希望下次什么时候再聊？'
+];
+
+const COUPLE_FUTURE_DISCUSSIONS={
+  6:'你们各自想在什么时候谈长期方向？可以先说清哪一件事，再约个时间接着聊？',
+  12:'如果将来要异地，多久以及怎样见面才合适？双方各有什么需要先讲明的界限？',
+  18:'你们各自如何理解长期承诺？现阶段希望做到哪一步，准备什么时候再确认彼此的想法？'
+};
+
+function weightedCoupleSimilarity(rows){
+  const weight=rows.reduce((sum,row)=>sum+row.weight,0);
+  return weight?rows.reduce((sum,row)=>sum+row.similarity*row.weight,0)/weight:0;
+}
+
+function compareCouple(t,a,b){
+  const rows=t.questions.map((q,i)=>{
+    const choiceA=q.options[a[i]];
+    const choiceB=q.options[b[i]];
+    if(!choiceA||!choiceB)throw Error('双方需要完成全部题目');
+    const same=a[i]===b[i];
+    const distance=q.rule==='category'?null:Math.abs(choiceA.value-choiceB.value);
+    const important=q.rule==='expectation'&&distance>=COUPLE_IMPORTANT_GAP;
+    const similarity=distance===null?(same?1:COUPLE_CATEGORY_SIMILARITY):orderedCoupleSimilarity(distance);
+    const kind=same?'共同偏好':important?'重要期待差异':'可协商差异';
+    const weight=q.rule==='expectation'?COUPLE_EXPECTATION_WEIGHT:1;
+    return {
+      i,dim:q.dim,rule:q.rule,distance,important,similarity,kind,weight,
+      score:coupleScore(similarity),topic:t.dims[q.dim],
+      a:choiceA.label,b:choiceB.label,aIndex:a[i],bIndex:b[i]
+    };
+  });
+  const common=rows.filter(row=>row.kind==='共同偏好');
+  const differences=rows.filter(row=>row.kind!=='共同偏好');
+  const dimensions=t.dims.map((label,dim)=>{
+    const items=rows.filter(row=>row.dim===dim);
+    const commonCount=common.filter(row=>row.dim===dim).length;
+    const differenceCount=items.length-commonCount;
+    const importantCount=items.filter(row=>row.important).length;
+    const negotiableCount=differenceCount-importantCount;
+    const kind=importantCount?'有重要期待差异':differenceCount?'有可协商差异':'偏好一致';
+    const value=weightedCoupleSimilarity(items);
+    return {dim,label,value,score:coupleScore(value),kind,commonCount,differenceCount,importantCount,negotiableCount};
+  });
+
+  const priorityRows=differences.slice().sort((x,y)=>Number(y.important)-Number(x.important)||x.similarity-y.similarity||x.i-y.i);
+  const discussed=new Set();
+  const discussions=[];
+  for(const row of priorityRows){
+    if(discussed.has(row.dim))continue;
+    discussed.add(row.dim);
+    const text=row.important&&COUPLE_FUTURE_DISCUSSIONS[row.i+1]||COUPLE_DISCUSSIONS[row.dim];
+    discussions.push({dim:row.dim,label:row.topic,text});
+    if(discussions.length===3)break;
+  }
+  for(const {dim,label} of dimensions){
+    if(discussions.length===3)break;
+    if(discussed.has(dim))continue;
+    discussions.push({dim,label,text:COUPLE_DISCUSSIONS[dim]});
+  }
+
+  return {rows,dimensions,common,differences,discussions,total:coupleScore(weightedCoupleSimilarity(rows))};
+}

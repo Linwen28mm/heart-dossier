@@ -1,73 +1,504 @@
-const app=document.getElementById('app'),KEY='heart-dossier-v2';let db={},storageOK=true,active=null,share=null,hasLegacy=false;
-try{const old=JSON.parse(localStorage.getItem('heart-dossier-v1')||'{}');hasLegacy=!!old&&Object.keys(old).length>0}catch{}
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function toast(s){const el=document.getElementById('toast');el.textContent=s;el.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.style.display='none',4500)}
-try{db=JSON.parse(localStorage.getItem(KEY)||'{}');if(!db||typeof db!=='object'||Array.isArray(db))db={};TESTS.forEach(t=>{const s=db[t.id];if(!s)return;const valid=a=>Array.isArray(a)&&a.length<=t.count&&a.every(v=>Number.isInteger(v)&&v>=0&&v<4);if(!valid(s.a)||!valid(s.b)||!['setup','a','handoff','b','result'].includes(s.phase)||!Number.isInteger(s.pos)||s.pos<0||s.pos>=t.count||(s.phase==='result'&&(s.a.length!==t.count||(t.id==='couple'&&s.b.length!==t.count)))||(['handoff','b'].includes(s.phase)&&s.a.length!==t.count))delete db[t.id]})}catch{db={};storageOK=false}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch{storageOK=false;toast('浏览器未允许本地保存；本次可继续，关闭或刷新后可能丢失进度。')}}
-function theme(t){document.documentElement.style.setProperty('--accent',t?.color||'#823c50');document.documentElement.style.setProperty('--tint',t?.tint||'#f4e6e8')}
-function home(){active=null;share=null;document.body.dataset.view='home';document.body.classList.remove('screenshot-mode');theme();app.innerHTML=homeView();app.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>start(b.dataset.start));app.querySelectorAll('[data-retake]').forEach(b=>b.onclick=()=>requestRestart(b.dataset.retake));}
-function start(id){active=TESTS.find(t=>t.id===id);theme(active);if(!db[id])db[id]={a:[],b:[],pos:0,phase:id==='couple'?'setup':'a',names:['','']};render();save();window.scrollTo(0,0)}
-function panel(html){app.innerHTML=`<div class="panel"><button class="quiet" id="home">返回测试首页</button>${html}</div>`;document.getElementById('home').onclick=home;}
-function render(){document.body.dataset.view='quiz';const t=active,s=db[t.id];if(s.phase==='result')return result();if(s.phase==='setup'){panel(`<h1>把两份期待，放在一起看看。</h1><p>A 先回答 18 题，再把设备交给 B。B 作答期间不会展示 A 的答案，也不能返回 A 的答题页。</p><p class="note">请各自独立选择。昵称可留空；仅保存在本机，不出现在分享卡中。</p><label>A 的昵称（选填）<input id="nameA" maxlength="20" autocomplete="off"></label><label>B 的昵称（选填）<input id="nameB" maxlength="20" autocomplete="off"></label><button id="begin">由 A 开始作答</button>`);document.getElementById('begin').onclick=()=>{s.names=[document.getElementById('nameA').value.trim(),document.getElementById('nameB').value.trim()];s.phase='a';s.pos=0;save();render()};return}
-if(s.phase==='handoff'){panel(`<div class="symbol">∞</div><h1>A 已完成，请把设备交给 B。</h1><p>接下来是 B 的独立作答时间。请按照自己的想法选择，不必猜 A 会怎么答。</p><p class="note">A 的答案已收起。此后无法返回 A 的题目；如需重填 A，请重新开始整项测试。</p><button id="handoff">我是 B，开始作答</button><div class="actions"><button class="quiet" id="restart">重新开始双方测试</button></div>`);document.getElementById('handoff').onclick=()=>{s.phase='b';s.pos=0;save();render()};document.getElementById('restart').onclick=restart;return}
-const arr=s.phase==='b'?s.b:s.a,q=t.questions[s.pos],chosen=arr[s.pos],who=t.id==='couple'?`${s.phase.toUpperCase()} 独立作答 · `:'';
-panel(`<p class="eyebrow">${t.name}</p><div class="progress-label"><span>${who}第 ${s.pos+1} / ${t.count} 题</span><span>已答 ${arr.length} 题</span></div><div class="track" role="progressbar" aria-label="答题进度" aria-valuemin="0" aria-valuemax="${t.count}" aria-valuenow="${arr.length}"><i style="width:${arr.length/t.count*100}%"></i></div><h2 tabindex="-1" id="question">${q.text}</h2><p class="note">选最接近你日常倾向的一项，不必选“应该”的答案。</p><div class="options" role="group" aria-labelledby="question">${q.options.map((o,i)=>`<button class="option ${chosen===i?'selected':''}" data-option="${i}" aria-pressed="${chosen===i}"><span class="letter">${'ABCD'[i]}</span><span>${o.label}</span></button>`).join('')}</div><div class="actions"><button class="quiet" id="prev" ${s.pos===0?'disabled':''}>上一题</button><button id="next" ${chosen===undefined?'disabled':''}>${s.pos===t.count-1?(t.id==='couple'&&s.phase==='a'?'完成并交接':'查看我的结果'):'下一题'}</button></div><p class="note">${storageOK?'选择后自动保存在本机，可返回修改。':'本地存储不可用，请勿刷新。'}</p>`);
-app.querySelectorAll('[data-option]').forEach(b=>b.onclick=()=>{arr[s.pos]=Number(b.dataset.option);save();app.querySelectorAll('[data-option]').forEach(option=>{const selected=option===b;option.classList.toggle('selected',selected);option.setAttribute('aria-pressed',String(selected))});document.getElementById('next').disabled=false;const progress=app.querySelector('[role=progressbar]');progress.setAttribute('aria-valuenow',arr.length);progress.querySelector('i').style.width=arr.length/t.count*100+'%';app.querySelector('.progress-label>span:last-child').textContent=`已答 ${arr.length} 题`});document.getElementById('prev').onclick=()=>{s.pos--;save();render();document.getElementById('question').focus()};document.getElementById('next').onclick=()=>{if(arr[s.pos]===undefined)return;if(s.pos<t.count-1)s.pos++;else{s.phase=t.id==='couple'&&s.phase==='a'?'handoff':'result';s.pos=0}save();render();window.scrollTo(0,0);document.getElementById('question')?.focus()};}
-function detail(title,body){return `<section class="detail"><h3>${title}</h3>${body}</section>`}function p(s){return `<p>${esc(s)}</p>`}function list(s){return `<ul>${s.split('、').map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`}
-function result(){document.body.dataset.view='result';const t=active,s=db[t.id];let title,signature,tags,body='',extra='';if(t.id==='couple'){const r=compareCouple(t,s.a,s.b);title=`${r.total} · 适配趣味指数`;signature='相似让靠近更轻松，差异需要具体地商量。';tags=r.dimensions.slice().sort((a,b)=>b.value-a.value).slice(0,3).map(x=>x.label);body+=detail('这份指数意味着什么',p('它是本站按答案差异计算的娱乐性指标，不是关系成功概率。表达方式不同可有多种回应；节奏差异需要协商；未来与承诺的大幅差异需重点讨论。分数不替你们决定关系。'));
-body+=detail('六个维度 · 双方偏好比较',`<p class="note">以下为站内偏好贴近度。具体答案比数字更值得关注。</p><div class="bars">${r.dimensions.map(d=>`<div><div class="bar-label"><span>${d.label}</span><span>${d.value>=.85?'偏好接近':d.value>=.55?'有可协商差异':'值得重点对话'}</span></div><div class="track"><i style="width:${Math.round(d.value*100)}%"></i></div></div>`).join('')}</div>`);
-const common=r.rows.filter(x=>x.kind==='共同偏好');body+=detail('三项共同点 / 共同探索入口',common.length>=3?common.slice(0,3).map(x=>p(`${t.dims[x.dim]}：双方都选择“${x.a}”。`)).join(''):[0,1,2].map((n)=>common[n]?p(`${t.dims[common[n].dim]}：双方都选择“${common[n].a}”。`):p(`第 ${n+1} 个共同探索入口：${r.dimensions[n].label}。目前没有足够相同答案可认定共同点，可以从这方面试一次双方同意的小安排。`)).join(''));
-body+=detail('需要协商的差异',r.rows.filter(x=>x.kind!=='共同偏好').map(x=>`<p><strong>${x.kind} · ${t.questions[x.i].text}</strong><br>A：${esc(x.a)}<br>B：${esc(x.b)}</p>`).join('')||p('本次选项相同较多。仍可聊聊在忙碌或压力情境下，偏好是否会改变。'));
-const diff=r.rows.filter(x=>x.kind!=='共同偏好').sort((a,b)=>(a.kind==='重要期待差异'?-1:0)-(b.kind==='重要期待差异'?-1:0)||a.similarity-b.similarity).slice(0,3);const qs=diff.map(x=>`关于“${t.dims[x.dim]}”，各自最想保护的需要是什么？你们愿意先试行怎样的具体安排？`);while(qs.length<3)qs.push(['忙碌时怎样告知彼此，才不会让一方一直等待？','哪些安排可以灵活调整，哪些期待需要明确确认？','下周可以共同尝试哪件小事，何时回顾双方感受？'][qs.length]);body+=detail('留给双方的三个讨论问题',`<ol>${qs.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>`);extra=p('A、B 仅是作答顺序，无任何角色或性别含义。');
-}else{const r=scoreIndividual(t,s.a),d=RESULTS[t.id][r.index];title=d[0];signature=d[1];tags=t.id==='script'?d[2].split('、'):[t.dims[r.index]];if(t.id==='personality')tags=d[3].split('、');const noProminent=t.id==='blindspot'&&Math.max(...r.dims)<.34;if(noProminent){title='本次未见突出的短板倾向';signature='这组答案中，六类习惯的出现倾向都较低。';tags=['情境观察','清楚表达','保留边界']}if(r.secondary!==null&&!noProminent)extra=p(`倾向接近：你也兼具“${RESULTS[t.id][r.secondary][0]}”的特点。并列时按固定类型顺序展示，不代表前者更重要。`);
-if(t.id==='personality'){body+=detail('恋爱表现',p(d[2]))+detail('你的三个优势',list(d[3]))+detail('两个容易踩的坑',list(d[4]))+detail('试着这样相处',p(d[5]));}
-if(t.id==='attraction'){body+=detail('你释放的吸引信号',p(d[2]))+detail('可能心动的场景',p(d[3]))+detail('相处可能遇到的摩擦',p(d[4]))+detail('如何识别是否合适',p(d[5])+p('可能被你吸引的人，与真正适合你的人并不相同。这些信号只能提示一种可能，无法预测现实中谁一定会喜欢你。'));}
-if(noProminent){body+=detail('怎样理解这次结果',p('按你的本次选择，题库中的六类习惯都不突出，因此不为你指定某一种短板。这不表示所有情境都不会遇到困难，也不需要为了得到一个类型而改变答案。'))+detail('可以保留的三个沟通习惯',list('不舒服时说清具体发生了什么、答应请求前确认自己的时间和精力、需要暂停讨论时约好再聊的时间'));}else if(t.id==='blindspot'){body+=detail('容易出现的生活场景',p(d[2]))+detail('这个习惯想保护的需要',p(d[3]))+detail('可能造成的误解',p(d[4]))+detail('三条可以尝试的改变',list(d[5]))+detail('把关系放回两个人之间',p('这些只是情境习惯，不是固定人格标签。关系也受到对方的回应、共同环境与实际资源影响，不需要由你独自承担所有调整。'));}
-if(t.id==='script')body+=detail('你的理想恋爱片段',p(d[3]))+detail('让故事走进日常',p(d[4]));
-body+=detail('这次答案里的六个侧面',`<div class="bars">${t.dims.map((label,i)=>`<div><div class="bar-label"><span>${label}</span><span>${r.dims[i]>=.67?'较常选择':r.dims[i]>=.34?'视情境而定':'较少选择'}</span></div><div class="track"><i style="width:${Math.round(r.dims[i]*100)}%"></i></div></div>`).join('')}</div><p class="note">按各维度可得分范围归一化，表示本题库中的选择倾向，不是人群排名。</p>`);
-const high=Math.max(...r.dims),low=Math.min(...r.dims),strongest=r.dims.indexOf(high),lowest=r.dims.indexOf(low);body+=detail('属于这组答案的补充',p(high-low<=.08?'六个维度的得分接近，这次答案没有显示出明显的高低侧面。可以结合具体情境理解，不必把自己固定成某一种类型。':`在这份题库里，你选择的答案与“${t.dims[strongest]}”更接近，与“${t.dims[lowest]}”的对应程度相对较低。这是不同情境中的选择差异，不是能力或价值的高低。`)+p(t.id==='personality'?'人格名称来自完整六维轮廓与六个原型的比较，不是只取最高一项。':'这些只是本次作答的线索，不能代替现实中的观察。'));if(!noProminent&&high-low>.08)signature+=` 这次答案的一个关键词：${t.dims[strongest]}。`;}
-share={test:t.name,title,signature,tags};panel(`<div class="share-card" id="share-card"><div class="eyebrow">心动档案 · THE LOVE JOURNAL</div><p>${t.name}</p><div class="symbol">${t.symbol}</div><h1>${esc(title)}</h1><div class="tags">${tags.map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</div><p>${esc(signature)}</p><p class="note">${DISCLAIMER}</p></div>${extra}${body}<div class="actions"><button id="download">保存结果卡</button><button class="quiet" id="capture">简洁截图视图</button><button class="quiet" id="restart">重新测试</button><button class="quiet" id="others">体验其他测试</button></div><p class="note">分享卡不包含原始答案、昵称或个人信息。图片保存受限时，可切换简洁视图截图。</p><details class="detail"><summary>查看评分规则</summary><p>单人题目四个选项分别对应本题维度的 0–3 分。各维度总分除以可得最高分；人格以六维原型平均绝对距离排序，其余以对应维度得分排序。并列按题库中的类型顺序处理，前两名差不超过 0.08 时显示双倾向。</p><p>情侣题：相同选项贴近度为 1。表达方式不同按 0.65 计；其他题为 1−选项档位差/3。未来规划题权重 1.5，其余 1；加权平均乘 100 并取整。未来规划档位差至少 2 时标记重要期待差异；其他不同答案为可协商差异。维度偏好贴近度采用同样加权方式。数值只用于趣味对照，不是关系成功概率。</p></details>`);document.getElementById('download').onclick=download;document.getElementById('capture').onclick=()=>{document.body.classList.toggle('screenshot-mode');document.getElementById('capture').textContent=document.body.classList.contains('screenshot-mode')?'恢复完整结果':'简洁截图视图';window.scrollTo(0,0)};document.getElementById('restart').onclick=restart;document.getElementById('others').onclick=home;}
+const app = document.getElementById('app');
+const KEY = 'heart-dossier-v3';
+const OLD_KEY = 'heart-dossier-v2';
+const PREF_KEY = 'heart-dossier-auto-next';
+const SITE_URL = 'https://linwen28mm.github.io/heart-dossier/';
+const answerLetters = 'ABCD';
+let db = {};
+let storageOK = true;
+let active = null;
+let share = null;
+let hasLegacy = false;
+let hasPreviousRecords = false;
+let autoNext = false;
+let advanceTimer;
+
+const byId = id => document.getElementById(id);
+const esc = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
+
+function toast(message) {
+    const element = byId('toast');
+    element.textContent = message;
+    element.style.display = 'block';
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => { element.style.display = 'none'; }, 4500);
+}
+
+function readObject(key) {
+    const value = localStorage.getItem(key);
+    try {
+        const data = JSON.parse(value || '{}');
+        return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    } catch {
+        return {};
+    }
+}
+
+function validRecord(test, record) {
+    if (!record) return false;
+    const validAnswers = answers => Array.isArray(answers) && answers.length <= test.count &&
+        answers.every(value => Number.isInteger(value) && value >= 0 && value < 4);
+    if (!validAnswers(record.a) || !validAnswers(record.b)) return false;
+    if (!Number.isInteger(record.pos) || record.pos < 0 || record.pos >= test.count) return false;
+    const couple = test.id === 'couple';
+    if (record.phase === 'setup') return couple && !record.a.length && !record.b.length;
+    if (record.phase === 'a') return record.pos <= record.a.length && !record.b.length;
+    if (record.phase === 'handoff') return couple && record.a.length === test.count && !record.b.length;
+    if (record.phase === 'b') return couple && record.a.length === test.count && record.pos <= record.b.length;
+    return record.phase === 'result' && record.a.length === test.count && (!couple || record.b.length === test.count);
+}
+
+try {
+    const stored = readObject(KEY);
+    for (const test of TESTS) {
+        if (validRecord(test, stored[test.id])) db[test.id] = stored[test.id];
+    }
+    hasLegacy = Object.keys(readObject('heart-dossier-v1')).length > 0;
+    hasPreviousRecords = Object.keys(readObject(OLD_KEY)).length > 0;
+    autoNext = localStorage.getItem(PREF_KEY) === 'true';
+} catch {
+    storageOK = false;
+}
+
+function save() {
+    try {
+        localStorage.setItem(KEY, JSON.stringify(db));
+        storageOK = true;
+    } catch {
+        storageOK = false;
+        toast('本机存储暂不可用。本次仍可作答，刷新后可能无法继续。');
+    }
+}
+
+function theme(test) {
+    document.documentElement.style.setProperty('--accent', test?.color || '#823c50');
+    document.documentElement.style.setProperty('--tint', test?.tint || '#f4e6e8');
+}
+
+function cancelAdvance() {
+    clearTimeout(advanceTimer);
+    advanceTimer = undefined;
+}
+
+function home() {
+    cancelAdvance();
+    active = null;
+    share = null;
+    document.body.dataset.view = 'home';
+    document.body.classList.remove('screenshot-mode');
+    theme();
+    app.innerHTML = homeView();
+    if (hasPreviousRecords) {
+        app.querySelector('#tests').insertAdjacentHTML('afterbegin', '<p class="notice">题库和评分已更新。原作答记录按旧版题目保存，可单独查看。 <a class="text-link" href="legacy-v2.html">查看旧版记录</a></p>');
+    }
+    for (const button of app.querySelectorAll('[data-start]')) button.onclick = () => start(button.dataset.start);
+    for (const button of app.querySelectorAll('[data-retake]')) button.onclick = () => requestRestart(button.dataset.retake);
+}
+
+function start(id) {
+    cancelAdvance();
+    const test = TESTS.find(item => item.id === id);
+    if (!test) return;
+    active = test;
+    share = null;
+    theme(test);
+    db[id] ??= {a:[], b:[], pos:0, phase:id === 'couple' ? 'setup' : 'a', names:['','']};
+    save();
+    render();
+    window.scrollTo(0, 0);
+}
+
+function panel(html) {
+    app.innerHTML = `<div class="panel"><button class="quiet" id="home">返回测试首页</button>${html}</div>`;
+    byId('home').onclick = () => { home(); window.scrollTo(0, 0); };
+}
+
+function openDialog(label, content, firstFocus) {
+    const previous = document.querySelector('.action-dialog');
+    if (previous) return null;
+    const trigger = document.activeElement;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'action-dialog';
+    dialog.setAttribute('aria-label', label);
+    dialog.innerHTML = content;
+    function dismiss(restoreFocus = true) {
+        if (dialog.open && typeof dialog.close === 'function') dialog.close();
+        dialog.remove();
+        if (restoreFocus) trigger?.focus();
+    }
+    dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
+    dialog.querySelector('[data-dismiss]').onclick = () => dismiss();
+    document.body.append(dialog);
+    try { dialog.showModal(); }
+    catch { dialog.setAttribute('open', ''); }
+    dialog.querySelector(firstFocus)?.focus();
+    return {dialog, dismiss};
+}
+
 function requestRestart(id) {
     const test = TESTS.find(item => item.id === id);
     if (!test) return;
-    const existingDialog = document.getElementById('restart-dialog');
-    if (existingDialog) return;
-    const trigger = document.activeElement;
-    const dialog = document.createElement('dialog');
-    dialog.id = 'restart-dialog';
-    dialog.className = 'action-dialog';
-    dialog.setAttribute('aria-labelledby', 'restart-heading');
-    dialog.setAttribute('aria-describedby', 'restart-note');
     const scope = id === 'couple' ? '这次情侣测试的 A、B 答案' : '这项测试的答案和结果';
-    dialog.innerHTML = `<h2 id="restart-heading">重新测试</h2><p><strong>${esc(test.name)}</strong></p><p id="restart-note">重新开始会覆盖${scope}。其他测试记录会保留。</p><div class="actions"><button class="quiet" id="cancel-restart" type="button">取消</button><button id="confirm-restart" type="button">开始重测</button></div>`;
-    const closeDialog = () => {
-        dialog.remove();
-        trigger?.focus();
-    };
-    dialog.addEventListener('cancel', event => {
-        event.preventDefault();
-        closeDialog();
-    });
-    dialog.querySelector('#cancel-restart').onclick = closeDialog;
-    dialog.querySelector('#confirm-restart').onclick = () => {
-        dialog.remove();
+    const modal = openDialog('重新测试', `<h2>重新测试</h2><p><strong>${esc(test.name)}</strong></p><p>重新开始会覆盖${scope}。其他测试记录会保留。</p><div class="actions"><button class="quiet" id="cancel-restart" data-dismiss>取消</button><button id="confirm-restart">开始重测</button></div>`, '[data-dismiss]');
+    if (!modal) return;
+    modal.dialog.id = 'restart-dialog';
+    byId('confirm-restart').onclick = () => {
+        modal.dismiss(false);
         delete db[id];
         document.body.classList.remove('screenshot-mode');
         start(id);
-        document.querySelector('#question, .panel h1')?.focus();
+        app.querySelector('#question, h1')?.focus();
     };
-    document.body.append(dialog);
-    if (typeof dialog.showModal === 'function') {
-        try { dialog.showModal(); }
-        catch { dialog.setAttribute('open', ''); }
-    } else {
-        dialog.setAttribute('open', '');
-    }
-    dialog.querySelector('#cancel-restart').focus();
 }
 
-function restart() {
-    if (active) requestRestart(active.id);
+function render() {
+    const test = active;
+    const record = db[test.id];
+    if (record.phase === 'result') return result();
+    document.body.dataset.view = 'quiz';
+
+    if (record.phase === 'setup') {
+        panel('<h1 tabindex="-1">把两份期待，放在一起看看。</h1><p>A 先回答 18 题，再把设备交给 B。B 开始后只会看到自己的题目和选项。</p><p class="note">请各自独立选择。昵称可留空，仅保存在本机。</p><label>A 的昵称（选填）<input id="nameA" maxlength="20" autocomplete="off"></label><label>B 的昵称（选填）<input id="nameB" maxlength="20" autocomplete="off"></label><button id="begin">由 A 开始作答</button>');
+        byId('begin').onclick = () => {
+            record.names = [byId('nameA').value.trim(), byId('nameB').value.trim()];
+            record.phase = 'a';
+            save();
+            render();
+        };
+        return;
+    }
+    if (record.phase === 'handoff') {
+        panel(`${lineArt('couple')}<h1 tabindex="-1">A 已答完，准备交接</h1><p>交给 B 前，A 可以返回修改。B 点击开始后，A 的答案将收起，直到双方完成。</p><div class="actions"><button class="quiet" id="edit-a">返回修改 A 的答案</button><button id="handoff">我是 B，开始作答</button></div>`);
+        byId('edit-a').onclick = () => {
+            record.phase = 'a';
+            record.pos = test.count - 1;
+            save();
+            render();
+            byId('question').focus();
+        };
+        byId('handoff').onclick = () => {
+            record.phase = 'b';
+            record.pos = 0;
+            save();
+            render();
+            byId('question').focus();
+        };
+        return;
+    }
+
+    const answers = record.phase === 'b' ? record.b : record.a;
+    const question = test.questions[record.pos];
+    const chosen = answers[record.pos];
+    const last = record.pos === test.count - 1;
+    const who = test.id === 'couple' ? `${record.phase.toUpperCase()} 独立作答 · ` : '';
+    const nextLabel = last ? (test.id === 'couple' && record.phase === 'a' ? '确认交接' : '查看结果') : '下一题';
+    const options = question.options.map((option, index) => `<button class="option ${chosen === index ? 'selected' : ''}" data-option="${index}" aria-pressed="${chosen === index}"><span class="letter">${answerLetters[index]}</span><span>${esc(option.label)}</span></button>`);
+    panel(`<p class="eyebrow">${esc(test.name)}</p><div class="progress-label"><span>${who}第 ${record.pos + 1} / ${test.count} 题</span><span>已答 ${answers.length} 题</span></div><div class="track" role="progressbar" aria-label="答题进度" aria-valuemin="0" aria-valuemax="${test.count}" aria-valuenow="${answers.length}"><i style="width:${answers.length / test.count * 100}%"></i></div><h2 tabindex="-1" id="question">${esc(question.text)}</h2><p class="note">选最接近你日常倾向的一项。</p><div class="options" role="group" aria-labelledby="question">${options.join('')}</div><div class="quiz-preference"><label><input id="auto-next" type="checkbox" ${autoNext ? 'checked' : ''}> 选完自动进入下一题</label></div><div class="actions quiz-actions"><button class="quiet" id="prev" ${record.pos === 0 ? 'disabled' : ''}>上一题</button><button id="next" ${chosen === undefined ? 'disabled' : ''}>${nextLabel}</button></div><p class="note">${storageOK ? '答案保存在本机，可返回修改。' : '本地存储不可用，请勿刷新。'}</p>`);
+
+    function stepForward() {
+        cancelAdvance();
+        if (active !== test || db[test.id] !== record || answers[record.pos] === undefined) return;
+        if (last) {
+            record.phase = test.id === 'couple' && record.phase === 'a' ? 'handoff' : 'result';
+            record.pos = 0;
+        } else {
+            record.pos++;
+        }
+        save();
+        render();
+        window.scrollTo(0, 0);
+        app.querySelector('#question, .panel h1')?.focus({preventScroll:true});
+    }
+
+    const optionButtons = [...app.querySelectorAll('[data-option]')];
+    for (const button of optionButtons) {
+        button.onclick = () => {
+            cancelAdvance();
+            answers[record.pos] = Number(button.dataset.option);
+            save();
+            for (const option of optionButtons) {
+                const selected = option === button;
+                option.classList.toggle('selected', selected);
+                option.setAttribute('aria-pressed', String(selected));
+            }
+            byId('next').disabled = false;
+            const progress = app.querySelector('[role=progressbar]');
+            progress.setAttribute('aria-valuenow', answers.length);
+            progress.querySelector('i').style.width = `${answers.length / test.count * 100}%`;
+            app.querySelector('.progress-label > span:last-child').textContent = `已答 ${answers.length} 题`;
+            if (autoNext && !last) advanceTimer = setTimeout(stepForward, 240);
+        };
+    }
+    byId('auto-next').onchange = event => {
+        cancelAdvance();
+        autoNext = event.target.checked;
+        try { localStorage.setItem(PREF_KEY, String(autoNext)); } catch {}
+    };
+    byId('prev').onclick = () => {
+        cancelAdvance();
+        record.pos--;
+        save();
+        render();
+        byId('question').focus();
+    };
+    byId('next').onclick = stepForward;
 }
-async function download(){try{if(document.fonts)await document.fonts.ready;const c=document.createElement('canvas');c.width=1080;c.height=1350;const ctx=c.getContext('2d');if(!ctx)throw Error();const gradient=ctx.createLinearGradient(0,0,1080,1350);gradient.addColorStop(0,active.tint);gradient.addColorStop(1,'#fffaf1');ctx.fillStyle=gradient;ctx.fillRect(0,0,1080,1350);ctx.strokeStyle=active.color;ctx.lineWidth=2;ctx.strokeRect(50,50,980,1250);ctx.fillStyle=active.color;ctx.textAlign='center';let y=155;function line(text,size,maxWidth=850){ctx.font=`${size}px "Microsoft YaHei",sans-serif`;let row='';for(const ch of text){if(ctx.measureText(row+ch).width>maxWidth){ctx.fillText(row,540,y);y+=size*1.6;row=ch}else row+=ch}if(row){ctx.fillText(row,540,y);y+=size*1.6}}line('心动档案',40);y+=50;line(share.test,30);y+=70;line('♡',100);y+=25;line(share.title,64);y+=35;line(share.tags.join(' · '),30);y+=70;ctx.fillStyle='#59434a';line(share.signature,35,800);y=Math.max(y+80,1160);line('趣味测试，仅供自我探索',24);line('不代表专业心理评估',24);const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!blob)throw Error();const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`心动档案-${share.title}.png`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);toast('已生成 PNG。若浏览器未保存，请使用简洁截图视图。')}catch{document.body.classList.add('screenshot-mode');toast('图片保存失败，已切换为可截图的简洁卡片。')}}
-document.getElementById('brand').onclick=e=>{e.preventDefault();home();window.scrollTo(0,0)};document.getElementById('clear').onclick=()=>{if(confirm('清除本浏览器中五项测试的所有答案和昵称？此操作无法撤销。')){db={};try{localStorage.removeItem('heart-dossier-v1');hasLegacy=false}catch{}save();home();toast('本机记录已清除')}};home();
+
+function detail(title, body) {
+    return `<section class="detail"><h2>${esc(title)}</h2>${body}</section>`;
+}
+
+function p(text) { return `<p>${esc(text)}</p>`; }
+function list(value) { return `<ul>${value.split('、').map(text => `<li>${esc(text)}</li>`).join('')}</ul>`; }
+
+function scoreBar(label, score, explanation = '') {
+    return `<div class="score-item"><div class="bar-label"><span>${esc(label)}</span><strong>${score}<span class="score-scale"> / 100</span></strong></div><div class="track" role="meter" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${score}"><i style="width:${score}%"></i></div>${explanation ? `<div class="score-note">${esc(explanation)}</div>` : ''}</div>`;
+}
+
+function coupleResult(test, record) {
+    const scored = compareCouple(test, record.a, record.b);
+    const {total, rows, dimensions, common, differences, discussions} = scored;
+    const tags = [`${common.length} 项共同偏好`, `${differences.length} 项回答不同`];
+    const types = [
+        ['重要期待差异', differences.filter(row => row.important)],
+        ['可协商差异', differences.filter(row => !row.important)],
+    ];
+    const differenceSummary = differences.length ? types.filter(([,items]) => items.length).map(([label, items]) =>
+        `<p><strong>${label} · ${items.length} 项</strong></p><ul>${items.map(row => `<li>第 ${row.i + 1} 题 · ${esc(row.topic)} · ${esc(test.questions[row.i].text)}</li>`).join('')}</ul>`
+    ).join('') : p('这次双方的选择完全相同。也可以借下面的问题聊聊各自选择的原因。');
+    const names = Array.isArray(record.names) && record.names.some(Boolean)
+        ? `<p class="note">A · ${esc(record.names[0] || '未填昵称')}　B · ${esc(record.names[1] || '未填昵称')}</p>` : '';
+    const body = detail('六个维度的贴近度', `${names}<p class="note">分数反映这次两组回答的接近程度。指数由站内规则计算，仅供双方交流。</p><div class="bars">${dimensions.map(d => scoreBar(d.label, d.score, `${d.commonCount} 项相同 · ${d.negotiableCount} 项可协商${d.importantCount ? ` · ${d.importantCount} 项重要期待差异` : ''}`)).join('')}</div>`)
+        + detail(`共同偏好 · ${common.length} 项`, common.length ? `<ul>${common.slice(0, 3).map(row => `<li><strong>${esc(row.topic)}</strong> · ${esc(row.a)}</li>`).join('')}</ul>${common.length > 3 ? p('其余共同选择可在逐题对照中查看。') : ''}` : p('本次没有选到完全相同的答案。下面的讨论问题可以帮你们了解各自选择背后的原因。'))
+        + detail('可以一起聊的差异', `<details class="answer-audit"${types[0][1].length ? ' open' : ''}><summary>查看差异分类 · ${differences.length} 项</summary>${differenceSummary}</details>`)
+        + detail('三个讨论问题', `<ol class="discussion-list">${discussions.map(item => `<li><strong>${esc(item.label)}</strong>${p(item.text)}</li>`).join('')}</ol>`)
+        + detail(`逐题对照 · ${rows.length} 题`, `<details class="answer-audit"><summary>展开 A、B 的选择和贴近度</summary><ol class="answer-list">${rows.map(row => `<li><strong>${esc(test.questions[row.i].text)}</strong><p class="score-note">${esc(row.kind)} · 本题 ${row.score} / 100 · 权重 ${row.weight}${row.distance === null ? ' · 分类比较' : ` · 相差 ${row.distance} 档`}</p><p>A 的选择：${esc(row.a)}<br>B 的选择：${esc(row.b)}</p></li>`).join('')}</ol></details>`);
+    return {
+        title: '情侣适配度',
+        total,
+        signature: '把相同的地方记下来，把不同的地方说具体。',
+        tags,
+        body,
+        rules: COUPLE_RULES_TEXT,
+    };
+}
+
+function soloAudit(scored) {
+    const format = scores => scores.map(item => `${esc(item.label)} ${item.points} / ${item.maxPoints}`).join(' · ');
+    return `<ol class="answer-list">${scored.rows.map(row => `<li><strong>${esc(row.question)}</strong><ol class="answer-options" type="A">${row.options.map((option, index) => `<li${index === row.selectedIndex ? ' class="your-answer"' : ''}>${esc(option.label)}${index === row.selectedIndex ? ' <strong>你的选择</strong>' : ''}<div class="score-note">${format(option.scores)}</div></li>`).join('')}</ol></li>`).join('')}</ol>`;
+}
+
+function soloResult(test, record) {
+    const scored = scoreIndividual(test, record.a);
+    const entries = RESULTS[test.id];
+    const [primaryTitle, primarySignature] = entries[scored.index];
+    const details = {
+        personality: data => detail('恋爱表现', p(data[2])) + detail('相处中的优势', list(data[3])) + detail('容易踩的坑', list(data[4])) + detail('试着这样相处', p(data[5])),
+        attraction: data => detail('你释放的吸引信号', p(data[2])) + detail('可能心动的场景', p(data[3])) + detail('相处可能遇到的摩擦', p(data[4])) + detail('如何识别是否合适', p(data[5])),
+        blindspot: data => detail('容易出现的生活场景', p(data[2])) + detail('这个习惯想保护的需要', p(data[3])) + detail('可能造成的误解', p(data[4])) + detail('三条可以尝试的改变', list(data[5])),
+        script: data => detail('你的理想恋爱片段', p(data[3])) + detail('让故事走进日常', p(data[4])),
+    };
+    let title = primaryTitle;
+    let signature = primarySignature;
+    let tags = test.id === 'script' ? entries[scored.index][2].split('、') : [primaryTitle];
+    let body = '';
+    if (scored.status === 'low') {
+        title = '本次未见突出的短板倾向';
+        signature = '这次作答中，六个维度的得分均未超过各自满分的三分之一。';
+        tags = ['情境观察', '清楚表达', '保留边界'];
+        body = detail('可以保留的沟通习惯', list('把具体发生的事说清楚、答应请求前确认自己的精力、暂停前约好再聊的时间'));
+    } else if (scored.status === 'balanced' || scored.status === 'tied') {
+        title = scored.status === 'balanced' ? '多种倾向接近' : '多个结果并列';
+        signature = scored.status === 'balanced' ? '没有显示出明显的高低侧面，可以结合具体题目来看。' : '这些方向的分数相同，可以对照各自的描述。';
+        tags = scored.status === 'balanced' ? ['多种倾向接近'] : scored.contenders.slice(0, 3).map(index => entries[index][0]);
+        if (scored.status === 'tied') {
+            body = detail('并列结果', `<ul>${scored.contenders.map(index => `<li><strong>${esc(entries[index][0])}</strong>${p(entries[index][1])}</li>`).join('')}</ul>`);
+        } else {
+            body = detail('从具体场景看', p('可以在逐题区选两道你很确定的题，想想自己会在什么场景下换一个答案。'));
+        }
+    } else {
+        if (test.id === 'personality') tags = scored.dimensions.slice().sort((a, b) => b.value - a.value).slice(0, 2).map(dimension => dimension.label);
+        else if (test.id !== 'script') tags = [test.dims[scored.index]];
+        if (scored.status === 'close') {
+            const close = scored.contenders.filter(index => index !== scored.index).map(index => entries[index][0]);
+            body += detail('接近的其他结果', p(close.join('、')));
+        }
+        body += details[test.id](entries[scored.index]);
+    }
+    body = detail('六个维度的分数', `<p class="note">每个维度按对应题目的得分换算为 0–100 分。分数越高，表示这次选择越符合该维度的描述。</p><div class="bars">${scored.dimensions.map(d => scoreBar(d.label, d.percent, `原始得分 ${d.points} / ${d.maxPoints}`)).join('')}</div>`) + body;
+    if (test.id === 'personality') {
+        body += detail('六种人格的匹配分', `<details class="answer-audit"><summary>展开匹配分和各类型的维度模板</summary><p class="note">每行依次列出 ${test.dims.map(esc).join('、')} 的模板分。</p><ul>${scored.order.map(({i, percent}) => `<li><strong>${esc(entries[i][0])} · ${percent} / 100</strong><div class="score-note">${PERSONALITY_PROFILES[i].map(value => Math.round(value * 100)).join(' / ')}</div></li>`).join('')}</ul></details>`);
+    }
+    body += detail('逐题核对分数', `<details class="answer-audit"><summary>展开选项与维度的对应关系</summary>${soloAudit(scored)}</details>`);
+    const matching = test.id === 'personality'
+        ? '人格结果按六个维度与各类型模板的平均差距排序。类型匹配分为 100 减去六个维度的平均差距（百分制）。'
+        : '六个维度按换算后的分数从高到低排列，每个维度对应一种结果。';
+    const lowRule = test.id === 'blindspot' ? '各维度均不超过满分的三分之一时，显示未见突出倾向。' : '';
+    return {title, signature, tags, body, rules:`同一维度把各题本次所得分相加，再除以可得总分，换算为 0–100 分。逐题区可核对各选项的分值。${matching}${lowRule}六个维度最高与最低相差不超过 8 分时，显示多种倾向接近。其他情况下，领先的结果同分会显示并列，离最高分不超过 8 分的结果会提示接近。比较用未四舍五入的分数。`};
+}
+
+function result() {
+    document.body.dataset.view = 'result';
+    const test = active;
+    const record = db[test.id];
+    const content = test.id === 'couple' ? coupleResult(test, record) : soloResult(test, record);
+    share = {test:test.name, title:content.title, signature:content.signature, tags:content.tags, total:content.total, color:test.color, tint:test.tint, symbol:test.symbol};
+    const displayScore = content.total === undefined ? '' : `<p class="cover-score"><strong>${content.total}</strong><span> / 100 · 趣味贴近度</span></p>`;
+    panel(`<div class="result-layout"><div class="result-lead"><div class="share-card result-cover" id="share-card" data-test="${test.id}"><span class="eyebrow">心动档案 · THE LOVE JOURNAL</span><p class="cover-test">${esc(test.name)}</p><div class="result-art">${lineArt(test.id)}</div><h1 tabindex="-1">${esc(content.title)}</h1>${displayScore}<div class="tags">${content.tags.map(tag => `<span class="tag">${esc(tag)}</span>`).join('')}</div><p>${esc(content.signature)}</p><p class="note">${DISCLAIMER}</p></div><div class="actions result-actions"><button id="restart">重新测试</button><button class="quiet" id="share-result">分享结果</button><button class="quiet" id="download">保存结果卡</button><button class="quiet" id="capture">简洁截图视图</button><button class="quiet" id="others">体验其他测试</button></div></div><div class="result-content">${content.body}<details class="detail"><summary>查看评分规则</summary>${p(content.rules)}</details></div></div>`);
+    byId('restart').onclick = () => requestRestart(test.id);
+    byId('download').onclick = download;
+    byId('share-result').onclick = shareResult;
+    byId('capture').onclick = () => {
+        const enabled = document.body.classList.toggle('screenshot-mode');
+        byId('capture').textContent = enabled ? '恢复完整结果' : '简洁截图视图';
+        window.scrollTo(0, 0);
+    };
+    byId('others').onclick = () => { home(); window.scrollTo(0, 0); };
+}
+
+function shareText() {
+    const score = share.total === undefined ? '' : ` ${share.total} / 100`;
+    return `《${share.test}》我的结果：${share.title}${score}\n${share.signature}`;
+}
+
+function copyFallback(text) {
+    const modal = openDialog('分享结果', '<h2>分享结果</h2><p>复制这段内容，粘贴到微信或其他应用。也可以用浏览器菜单转发测试链接。</p><textarea id="share-copy-text" rows="6" aria-label="可复制的分享内容" readonly></textarea><div class="actions"><button class="quiet" data-dismiss>关闭</button><button id="copy-share">复制结果与链接</button></div><p class="note" id="share-copy-status" role="status"></p>', '#share-copy-text');
+    if (!modal) return;
+    const field = byId('share-copy-text');
+    const status = byId('share-copy-status');
+    field.value = text;
+    byId('copy-share').onclick = async () => {
+        try {
+            await navigator.clipboard.writeText(text);
+            status.textContent = '已复制，可以粘贴分享。';
+        } catch {
+            if (!modal.dialog.isConnected) return;
+            field.focus();
+            field.select();
+            field.setSelectionRange(0, field.value.length);
+            status.textContent = '请使用系统的复制菜单。';
+        }
+    };
+}
+
+async function shareResult() {
+    const current = share;
+    const text = shareText();
+    if (typeof navigator.share === 'function') {
+        try {
+            await navigator.share({title:'心动档案', text, url:SITE_URL});
+            return;
+        } catch (error) {
+            if (error.name === 'AbortError' || share !== current) return;
+        }
+    }
+    copyFallback(`${text}\n${SITE_URL}`);
+}
+
+function renderResultPng(data) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080;
+    canvas.height = 1350;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw Error('Canvas unavailable');
+    const gradient = ctx.createLinearGradient(0, 0, 1080, 1350);
+    gradient.addColorStop(0, data.tint);
+    gradient.addColorStop(1, '#fffaf1');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 1080, 1350);
+    ctx.strokeStyle = data.color;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(50, 50, 980, 1250);
+    ctx.fillStyle = data.color;
+    ctx.textAlign = 'center';
+    let y = 155;
+    function writeLine(text, size, maxWidth = 850) {
+        ctx.font = `${size}px "Microsoft YaHei", sans-serif`;
+        let line = '';
+        for (const char of text) {
+            if (line && ctx.measureText(line + char).width > maxWidth) {
+                ctx.fillText(line, 540, y);
+                y += size * 1.6;
+                line = '';
+            }
+            line += char;
+        }
+        if (line) {
+            ctx.fillText(line, 540, y);
+            y += size * 1.6;
+        }
+    }
+    writeLine('心动档案', 40);
+    y += 48;
+    writeLine(data.test, 30);
+    y += 38;
+    writeLine(data.symbol, 84);
+    y += 22;
+    writeLine(data.title, 62);
+    if (data.total !== undefined) writeLine(`${data.total} / 100 · 趣味贴近度`, 34);
+    y += 26;
+    writeLine(data.tags.join(' · '), 28);
+    y += 50;
+    ctx.fillStyle = '#59434a';
+    writeLine(data.signature, 35, 800);
+    y = 1170;
+    writeLine('趣味测试，仅供自我探索', 24);
+    writeLine('不代表专业心理评估', 24);
+    return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(Error('PNG unavailable')), 'image/png'));
+}
+
+async function download() {
+    const data = share;
+    const modal = openDialog('保存结果卡', '<h2>保存结果卡</h2><p id="png-status" role="status">正在生成 PNG…</p><div id="png-preview"></div><div class="actions"><button class="quiet" data-dismiss>关闭</button></div>', '[data-dismiss]');
+    if (!modal) return;
+    try {
+        const blob = await renderResultPng(data);
+        if (!modal.dialog.isConnected) return;
+        const url = URL.createObjectURL(blob);
+        const image = document.createElement('img');
+        image.src = url;
+        image.alt = '结果卡 PNG 预览';
+        byId('png-preview').append(image);
+        const link = document.createElement('a');
+        link.className = 'button-link';
+        link.id = 'png-download';
+        link.href = url;
+        link.download = `心动档案-${data.title}.png`;
+        link.textContent = '下载 PNG';
+        link.onclick = () => { byId('png-status').textContent = '已请求下载。请查看浏览器的下载列表，或长按上方图片保存。'; };
+        modal.dialog.querySelector('.actions').append(link);
+        byId('png-status').textContent = '图片已生成。可下载 PNG，手机也可尝试长按图片保存。';
+        const cleanup = new MutationObserver(() => {
+            if (modal.dialog.isConnected) return;
+            cleanup.disconnect();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
+        cleanup.observe(document.body, {childList:true});
+    } catch {
+        if (modal.dialog.isConnected) byId('png-status').textContent = '这次无法生成 PNG。关闭窗口后可用「简洁截图视图」保存。';
+    }
+}
+
+byId('brand').onclick = event => { event.preventDefault(); home(); window.scrollTo(0, 0); };
+byId('clear').onclick = () => {
+    cancelAdvance();
+    const modal = openDialog('清除本机记录', '<h2>清除本机记录</h2><p>会清除这台设备上本网站的五项作答、昵称和旧版记录。</p><div class="actions"><button class="quiet" data-dismiss>取消</button><button id="confirm-clear">清除全部记录</button></div>', '[data-dismiss]');
+    if (!modal) return;
+    byId('confirm-clear').onclick = () => {
+        modal.dismiss(false);
+        db = {};
+        try {
+            localStorage.removeItem('heart-dossier-v1');
+            localStorage.removeItem(OLD_KEY);
+            localStorage.removeItem(KEY);
+            hasLegacy = false;
+            hasPreviousRecords = false;
+        } catch {
+            storageOK = false;
+        }
+        home();
+        toast(storageOK ? '本机记录已清除。' : '本次页面记录已清除，浏览器存储暂不可用。');
+        byId('clear').focus();
+    };
+};
+home();
