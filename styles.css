@@ -82,3 +82,30 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
  .test-card button{padding:11px 13px}
  .section-label h2{font-size:20px}
 }
+
+.card-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.card-buttons .quiet { color: var(--accent); }
+.action-dialog {
+    box-sizing: border-box;
+    position: fixed;
+    inset: 0;
+    width: min(420px, calc(100% - 32px));
+    max-height: calc(100% - 32px);
+    margin: auto;
+    padding: 24px;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 0 20px 70px #3d303330;
+    z-index: 20;
+}
+.action-dialog::backdrop { background: #3d303366; }
+.action-dialog h2 { margin: 0 0 12px; }
+.action-dialog p { margin: 0 0 9px; }
+.action-dialog .actions { margin-top: 18px; gap: 10px; }
+@media (max-width: 460px) {
+    .card-bottom:has([data-retake]) { grid-template-columns: 1fr; }
+    .card-buttons button { flex: 1 1 auto; }
+}

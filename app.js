@@ -5,7 +5,7 @@ function toast(s){const el=document.getElementById('toast');el.textContent=s;el.
 try{db=JSON.parse(localStorage.getItem(KEY)||'{}');if(!db||typeof db!=='object'||Array.isArray(db))db={};TESTS.forEach(t=>{const s=db[t.id];if(!s)return;const valid=a=>Array.isArray(a)&&a.length<=t.count&&a.every(v=>Number.isInteger(v)&&v>=0&&v<4);if(!valid(s.a)||!valid(s.b)||!['setup','a','handoff','b','result'].includes(s.phase)||!Number.isInteger(s.pos)||s.pos<0||s.pos>=t.count||(s.phase==='result'&&(s.a.length!==t.count||(t.id==='couple'&&s.b.length!==t.count)))||(['handoff','b'].includes(s.phase)&&s.a.length!==t.count))delete db[t.id]})}catch{db={};storageOK=false}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch{storageOK=false;toast('浏览器未允许本地保存；本次可继续，关闭或刷新后可能丢失进度。')}}
 function theme(t){document.documentElement.style.setProperty('--accent',t?.color||'#823c50');document.documentElement.style.setProperty('--tint',t?.tint||'#f4e6e8')}
-function home(){active=null;share=null;document.body.dataset.view='home';document.body.classList.remove('screenshot-mode');theme();app.innerHTML=homeView();app.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>start(b.dataset.start));}
+function home(){active=null;share=null;document.body.dataset.view='home';document.body.classList.remove('screenshot-mode');theme();app.innerHTML=homeView();app.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>start(b.dataset.start));app.querySelectorAll('[data-retake]').forEach(b=>b.onclick=()=>requestRestart(b.dataset.retake));}
 function start(id){active=TESTS.find(t=>t.id===id);theme(active);if(!db[id])db[id]={a:[],b:[],pos:0,phase:id==='couple'?'setup':'a',names:['','']};render();save();window.scrollTo(0,0)}
 function panel(html){app.innerHTML=`<div class="panel"><button class="quiet" id="home">返回测试首页</button>${html}</div>`;document.getElementById('home').onclick=home;}
 function render(){document.body.dataset.view='quiz';const t=active,s=db[t.id];if(s.phase==='result')return result();if(s.phase==='setup'){panel(`<h1>把两份期待，放在一起看看。</h1><p>A 先回答 18 题，再把设备交给 B。B 作答期间不会展示 A 的答案，也不能返回 A 的答题页。</p><p class="note">请各自独立选择。昵称可留空；仅保存在本机，不出现在分享卡中。</p><label>A 的昵称（选填）<input id="nameA" maxlength="20" autocomplete="off"></label><label>B 的昵称（选填）<input id="nameB" maxlength="20" autocomplete="off"></label><button id="begin">由 A 开始作答</button>`);document.getElementById('begin').onclick=()=>{s.names=[document.getElementById('nameA').value.trim(),document.getElementById('nameB').value.trim()];s.phase='a';s.pos=0;save();render()};return}
@@ -27,6 +27,47 @@ if(t.id==='script')body+=detail('你的理想恋爱片段',p(d[3]))+detail('让�
 body+=detail('这次答案里的六个侧面',`<div class="bars">${t.dims.map((label,i)=>`<div><div class="bar-label"><span>${label}</span><span>${r.dims[i]>=.67?'较常选择':r.dims[i]>=.34?'视情境而定':'较少选择'}</span></div><div class="track"><i style="width:${Math.round(r.dims[i]*100)}%"></i></div></div>`).join('')}</div><p class="note">按各维度可得分范围归一化，表示本题库中的选择倾向，不是人群排名。</p>`);
 const high=Math.max(...r.dims),low=Math.min(...r.dims),strongest=r.dims.indexOf(high),lowest=r.dims.indexOf(low);body+=detail('属于这组答案的补充',p(high-low<=.08?'六个维度的得分接近，这次答案没有显示出明显的高低侧面。可以结合具体情境理解，不必把自己固定成某一种类型。':`在这份题库里，你选择的答案与“${t.dims[strongest]}”更接近，与“${t.dims[lowest]}”的对应程度相对较低。这是不同情境中的选择差异，不是能力或价值的高低。`)+p(t.id==='personality'?'人格名称来自完整六维轮廓与六个原型的比较，不是只取最高一项。':'这些只是本次作答的线索，不能代替现实中的观察。'));if(!noProminent&&high-low>.08)signature+=` 这次答案的一个关键词：${t.dims[strongest]}。`;}
 share={test:t.name,title,signature,tags};panel(`<div class="share-card" id="share-card"><div class="eyebrow">心动档案 · THE LOVE JOURNAL</div><p>${t.name}</p><div class="symbol">${t.symbol}</div><h1>${esc(title)}</h1><div class="tags">${tags.map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</div><p>${esc(signature)}</p><p class="note">${DISCLAIMER}</p></div>${extra}${body}<div class="actions"><button id="download">保存结果卡</button><button class="quiet" id="capture">简洁截图视图</button><button class="quiet" id="restart">重新测试</button><button class="quiet" id="others">体验其他测试</button></div><p class="note">分享卡不包含原始答案、昵称或个人信息。图片保存受限时，可切换简洁视图截图。</p><details class="detail"><summary>查看评分规则</summary><p>单人题目四个选项分别对应本题维度的 0–3 分。各维度总分除以可得最高分；人格以六维原型平均绝对距离排序，其余以对应维度得分排序。并列按题库中的类型顺序处理，前两名差不超过 0.08 时显示双倾向。</p><p>情侣题：相同选项贴近度为 1。表达方式不同按 0.65 计；其他题为 1−选项档位差/3。未来规划题权重 1.5，其余 1；加权平均乘 100 并取整。未来规划档位差至少 2 时标记重要期待差异；其他不同答案为可协商差异。维度偏好贴近度采用同样加权方式。数值只用于趣味对照，不是关系成功概率。</p></details>`);document.getElementById('download').onclick=download;document.getElementById('capture').onclick=()=>{document.body.classList.toggle('screenshot-mode');document.getElementById('capture').textContent=document.body.classList.contains('screenshot-mode')?'恢复完整结果':'简洁截图视图';window.scrollTo(0,0)};document.getElementById('restart').onclick=restart;document.getElementById('others').onclick=home;}
-function restart(){if(!confirm('重新开始会清除这一项的答案；情侣测试将同时清除 A、B 的答案。确定继续？'))return;const id=active.id;delete db[id];document.body.classList.remove('screenshot-mode');save();start(id)}
+function requestRestart(id) {
+    const test = TESTS.find(item => item.id === id);
+    if (!test) return;
+    const existingDialog = document.getElementById('restart-dialog');
+    if (existingDialog) return;
+    const trigger = document.activeElement;
+    const dialog = document.createElement('dialog');
+    dialog.id = 'restart-dialog';
+    dialog.className = 'action-dialog';
+    dialog.setAttribute('aria-labelledby', 'restart-heading');
+    dialog.setAttribute('aria-describedby', 'restart-note');
+    const scope = id === 'couple' ? '这次情侣测试的 A、B 答案' : '这项测试的答案和结果';
+    dialog.innerHTML = `<h2 id="restart-heading">重新测试</h2><p><strong>${esc(test.name)}</strong></p><p id="restart-note">重新开始会覆盖${scope}。其他测试记录会保留。</p><div class="actions"><button class="quiet" id="cancel-restart" type="button">取消</button><button id="confirm-restart" type="button">开始重测</button></div>`;
+    const closeDialog = () => {
+        dialog.remove();
+        trigger?.focus();
+    };
+    dialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        closeDialog();
+    });
+    dialog.querySelector('#cancel-restart').onclick = closeDialog;
+    dialog.querySelector('#confirm-restart').onclick = () => {
+        dialog.remove();
+        delete db[id];
+        document.body.classList.remove('screenshot-mode');
+        start(id);
+        document.querySelector('#question, .panel h1')?.focus();
+    };
+    document.body.append(dialog);
+    if (typeof dialog.showModal === 'function') {
+        try { dialog.showModal(); }
+        catch { dialog.setAttribute('open', ''); }
+    } else {
+        dialog.setAttribute('open', '');
+    }
+    dialog.querySelector('#cancel-restart').focus();
+}
+
+function restart() {
+    if (active) requestRestart(active.id);
+}
 async function download(){try{if(document.fonts)await document.fonts.ready;const c=document.createElement('canvas');c.width=1080;c.height=1350;const ctx=c.getContext('2d');if(!ctx)throw Error();const gradient=ctx.createLinearGradient(0,0,1080,1350);gradient.addColorStop(0,active.tint);gradient.addColorStop(1,'#fffaf1');ctx.fillStyle=gradient;ctx.fillRect(0,0,1080,1350);ctx.strokeStyle=active.color;ctx.lineWidth=2;ctx.strokeRect(50,50,980,1250);ctx.fillStyle=active.color;ctx.textAlign='center';let y=155;function line(text,size,maxWidth=850){ctx.font=`${size}px "Microsoft YaHei",sans-serif`;let row='';for(const ch of text){if(ctx.measureText(row+ch).width>maxWidth){ctx.fillText(row,540,y);y+=size*1.6;row=ch}else row+=ch}if(row){ctx.fillText(row,540,y);y+=size*1.6}}line('心动档案',40);y+=50;line(share.test,30);y+=70;line('♡',100);y+=25;line(share.title,64);y+=35;line(share.tags.join(' · '),30);y+=70;ctx.fillStyle='#59434a';line(share.signature,35,800);y=Math.max(y+80,1160);line('趣味测试，仅供自我探索',24);line('不代表专业心理评估',24);const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!blob)throw Error();const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`心动档案-${share.title}.png`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);toast('已生成 PNG。若浏览器未保存，请使用简洁截图视图。')}catch{document.body.classList.add('screenshot-mode');toast('图片保存失败，已切换为可截图的简洁卡片。')}}
 document.getElementById('brand').onclick=e=>{e.preventDefault();home();window.scrollTo(0,0)};document.getElementById('clear').onclick=()=>{if(confirm('清除本浏览器中五项测试的所有答案和昵称？此操作无法撤销。')){db={};try{localStorage.removeItem('heart-dossier-v1');hasLegacy=false}catch{}save();home();toast('本机记录已清除')}};home();
